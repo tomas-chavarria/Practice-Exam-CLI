@@ -14,6 +14,8 @@ While answering:
 
 After grading:
   \\more-N      show an explanation for rubric point N (earned or missed)
+  \\override-N flip rubric point N between earned and missed
+  \\override-score X set the question's total score directly (0 to max)
   Enter        go to the next question
   \\quit        end the session
 
@@ -700,6 +702,7 @@ def verdict(score, mx):
 # ----------------------------------------------------------------------------
 
 KIND_LABEL = {"sa": "SHORT ANSWER", "def": "DEFINITION", "la": "LONG ANSWER"}
+RESULTS_HEADER = ["timestamp", "type", "question", "score", "max", "verdict"]
 
 
 def show_hints(q, only=None):
@@ -732,9 +735,10 @@ def show_more(q, kind, number):
 def parse_command(line):
     """Returns (command, argument) for a line that starts with a backslash."""
     text = line.strip()
-    if text.lower() == CMD_QUIT:
+    low = text.lower()
+    if low == CMD_QUIT:
         return "quit", None
-    if text.lower() == CMD_HINT:
+    if low == CMD_HINT:
         return "hint", None
     m = re.fullmatch(r"\\hint-(\d+)", text, re.IGNORECASE)
     if m:
@@ -742,7 +746,191 @@ def parse_command(line):
     m = re.fullmatch(r"\\more-(\d+)", text, re.IGNORECASE)
     if m:
         return "more", int(m.group(1))
+    m = re.fullmatch(r"\\override-(\d+)", text, re.IGNORECASE)
+    if m:
+        return "toggle", int(m.group(1))
+    m = re.fullmatch(r"\\override-score\s+(\d+(?:\.\d+)?)", text, re.IGNORECASE)
+    if m:
+        return "setscore", float(m.group(1))
     return "unknown", text
+
+
+# ----------------------------------------------------------------------------
+# Session state: each graded question is a dict "st" that can be edited later
+# ----------------------------------------------------------------------------
+
+def grade(kind, q, answer):
+    """Grades an answer and returns the state dict used for feedback and overrides."""
+    st = {
+        "kind": kind,
+        "mx": DEF_MAX if kind == "def" else q["max"],
+        "label": q["term"] if kind == "def" else q["q"][:80],
+        "time": datetime.datetime.now().isoformat(timespec="seconds"),
+        "override": None,   # a total set with \override-score, or None
+        "edited": False,    # True once the user has changed anything
+    }
+    if kind == "def":
+        score, hit, miss = grade_definition(q, answer)
+        st.update(grader_score=score, hit=hit, miss=miss, earned=set(), concepts=[])
+    else:
+        _score, earned, _missed = grade_rubric(q, answer)
+        st.update(earned={num for num, _, _ in earned}, concepts=q["concepts"])
+    return st
+
+
+def current_score(st):
+    if st["override"] is not None:
+        return st["override"]
+    if st["kind"] == "def":
+        return st["grader_score"]
+    total = sum(c[1] for n, c in enumerate(st["concepts"], start=1) if n in st["earned"])
+    return min(total, st["mx"])
+
+
+def toggle_point(q, st, number):
+    """Flips a rubric point between earned and missed. Returns True if it changed."""
+    if st["kind"] == "def":
+        print("Point overrides apply to short and long answers. For definitions, use \\override-score X.")
+        return False
+    if not 1 <= number <= len(q["concepts"]):
+        print(f"There is no point {number} in this question (1 to {len(q['concepts'])}).")
+        return False
+    if number in st["earned"]:
+        st["earned"].discard(number)
+        state = "missed"
+    else:
+        st["earned"].add(number)
+        state = "earned"
+    st["override"] = None   # the score now follows the points again
+    st["edited"] = True
+    print(f"Point {number} is now marked as {state}. The score is recalculated from the points.")
+    return True
+
+
+def set_score(st, value):
+    """Sets the total score directly. Returns True if it was accepted."""
+    if value > st["mx"]:
+        print(f"The maximum for this question is {st['mx']:g}. Enter a value from 0 to {st['mx']:g}.")
+        return False
+    st["override"] = value
+    st["edited"] = True
+    print(f"Score set to {value:g}.")
+    return True
+
+
+def show_feedback(q, st):
+    kind, mx = st["kind"], st["mx"]
+    score = current_score(st)
+    v = verdict(score, mx)
+    edited = " [edited by you]" if st["edited"] else ""
+    print(f"\nScore: {score:.1f} / {mx:g} ({score / mx:.0%}), {v}{edited}")
+
+    if kind == "def":
+        print("Key words you used:  " + (", ".join(st["hit"]) if st["hit"] else "none"))
+        print("Key words to add:    " + (", ".join(st["miss"][:12]) if st["miss"] else "none"))
+        print(f"\nReference ({q['term']}): {q['back']}")
+        print("\nType \\override-score X to change this score, or press Enter for the next question.")
+        return
+
+    earned_rows = [(n, c) for n, c in enumerate(q["concepts"], start=1) if n in st["earned"]]
+    missed_rows = [(n, c) for n, c in enumerate(q["concepts"], start=1) if n not in st["earned"]]
+    print("\nPoints earned:")
+    for n, c in earned_rows:
+        print(f"  ({n}) - {c[1]:g}  {c[0]}")
+    if not earned_rows:
+        print("  (none)")
+    raw = sum(c[1] for _, c in earned_rows)
+    if raw > mx and st["override"] is None:
+        print(f"  (points above {mx:g} do not count, so the score is capped)")
+    print("Points missed:")
+    for n, c in missed_rows:
+        print(f"  ({n}) - {c[1]:g}  {c[0]}")
+    if not missed_rows:
+        print("  (none, all points covered)")
+    print("\nCommands: \\more-N explain point N, \\override-N flip point N, "
+          "\\override-score X set the total, Enter for the next question.")
+
+
+class Session:
+    """Keeps every graded question this session and writes results.csv."""
+
+    def __init__(self):
+        self.prior = self._load_prior()
+        self.records = []      # all graded questions this session
+        self.set_records = []  # questions in the current set of six
+
+    @staticmethod
+    def _load_prior():
+        if not os.path.exists(RESULTS):
+            return []
+        with open(RESULTS, newline="", encoding="utf-8") as f:
+            rows = list(csv.reader(f))
+        if rows and rows[0] == RESULTS_HEADER:
+            rows = rows[1:]
+        return [r for r in rows if len(r) == 6]
+
+    def add(self, st):
+        self.records.append(st)
+        self.set_records.append(st)
+        self.save()
+
+    def save(self):
+        with open(RESULTS, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(RESULTS_HEADER)
+            w.writerows(self.prior)
+            for st in self.records:
+                score = current_score(st)
+                w.writerow([st["time"], st["kind"], st["label"], round(score, 2),
+                            st["mx"], verdict(score, st["mx"])])
+
+
+def print_summary(records, title):
+    print(f"\n==== {title} ====")
+    if not records:
+        print("No questions answered.")
+        return
+    print(f"Questions answered: {len(records)}")
+    for kind in ["sa", "def", "la"]:
+        pcts = [current_score(r) / r["mx"] for r in records if r["kind"] == kind]
+        if pcts:
+            avg = sum(pcts) / len(pcts)
+            print(f"{KIND_LABEL[kind]:<14} answered {len(pcts):>2}   average {avg:.0%}")
+
+
+def feedback_loop(q, st, session):
+    """
+    Handles \\more-N, \\override-N, \\override-score X until the user presses
+    Enter (next question) or types \\quit. Returns False if the session should end.
+    """
+    while True:
+        try:
+            line = input()
+        except EOFError:
+            return False
+        s = line.strip()
+        if not s:
+            return True
+        if not s.startswith("\\"):
+            print("Type a command, or press Enter for the next question.")
+            continue
+        cmd, arg = parse_command(s)
+        if cmd == "quit":
+            return False
+        if cmd == "more":
+            show_more(q, st["kind"], arg)
+        elif cmd == "toggle":
+            if toggle_point(q, st, arg):
+                session.save()
+                show_feedback(q, st)
+        elif cmd == "setscore":
+            if set_score(st, arg):
+                session.save()
+                show_feedback(q, st)
+        elif cmd == "hint":
+            print("Hints are shown before you submit an answer.")
+        else:
+            print(f"Unknown command: {arg}. Use \\more-N, \\override-N, \\override-score X, or Enter.")
 
 
 def read_answer(q, kind):
@@ -766,8 +954,8 @@ def read_answer(q, kind):
                     print("Hints are for short and long answer questions.")
                 else:
                     show_hints(q, arg)
-            elif cmd == "more":
-                print("\\more-N is available after you submit your answer.")
+            elif cmd in ("more", "toggle", "setscore"):
+                print("Explanations and overrides are available after you submit your answer.")
             else:
                 print(f"Unknown command: {arg}. Available: \\hint, \\hint-N, \\quit")
             continue
@@ -777,90 +965,6 @@ def read_answer(q, kind):
             continue
         lines.append(stripped)
     return " ".join(lines)
-
-
-def report(kind, q, answer):
-    if kind == "def":
-        score, hit, miss = grade_definition(q, answer)
-        mx = DEF_MAX
-    else:
-        score, earned, missed = grade_rubric(q, answer)
-        mx = q["max"]
-    v = verdict(score, mx)
-    print(f"\nScore: {score:.1f} / {mx:g} ({score / mx:.0%}), {v}")
-
-    if kind == "def":
-        print("Key words you used:  " + (", ".join(hit) if hit else "none"))
-        print("Key words to add:    " + (", ".join(miss[:12]) if miss else "none"))
-        print(f"\nReference ({q['term']}): {q['back']}")
-    else:
-        print("\nPoints earned:")
-        for num, label, pts in earned:
-            print(f"  ({num}) - {pts:g}  {label}")
-        if not earned:
-            print("  (none)")
-        raw = sum(pts for _, _, pts in earned)
-        if raw > mx:
-            print(f"  (points above {mx:g} do not count, so the score is capped)")
-        print("Points missed:")
-        for num, label, pts in missed:
-            print(f"  ({num}) - {pts:g}  {label}")
-        if not missed:
-            print("  (none, all points covered)")
-        print("\nType \\more-N to learn more about any numbered point, or press Enter for the next question.")
-    return score, mx, v
-
-
-def read_after_feedback(q, kind):
-    """
-    After grading, handles \\more-N until the user presses Enter (next question)
-    or types \\quit. Returns False if the session should end.
-    """
-    while True:
-        try:
-            line = input()
-        except EOFError:
-            return False
-        stripped = line.strip()
-        if not stripped:
-            return True
-        if stripped.startswith("\\"):
-            cmd, arg = parse_command(stripped)
-            if cmd == "quit":
-                return False
-            if cmd == "more":
-                show_more(q, kind, arg)
-            elif cmd == "hint":
-                print("Hints are shown before you submit an answer.")
-            else:
-                print(f"Unknown command: {arg}. Use \\more-N, or press Enter for the next question.")
-        else:
-            print("Type \\more-N, or press Enter for the next question.")
-
-
-def log_result(kind, label, score, mx, verdict_text):
-    new = not os.path.exists(RESULTS)
-    with open(RESULTS, "a", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        if new:
-            w.writerow(["timestamp", "type", "question", "score", "max", "verdict"])
-        w.writerow([datetime.datetime.now().isoformat(timespec="seconds"),
-                    kind, label, round(score, 2), mx, verdict_text])
-
-
-def summary(stats):
-    print("\n==== Session summary ====")
-    total_n = 0
-    for kind in ["sa", "def", "la"]:
-        pcts = stats[kind]
-        if not pcts:
-            continue
-        total_n += len(pcts)
-        avg = sum(pcts) / len(pcts)
-        print(f"{KIND_LABEL[kind]:<14} answered {len(pcts):>2}   average {avg:.0%}")
-    if total_n == 0:
-        print("No questions answered.")
-    print("Results saved to", RESULTS)
 
 
 def main():
@@ -873,13 +977,15 @@ def main():
         "def": Pool(defs),
         "la": Pool(LA),
     }
-    stats = {"sa": [], "def": [], "la": []}
-    block, n = [], 0
+    session = Session()
+    block, n, set_no = [], 0, 1
 
     print("Practice exam. One question at a time, graded as soon as you submit.")
     print("Type your answer over any number of lines, then press Enter on a blank line.")
     print("Commands:  \\hint (all hints)   \\hint-N (one hint)   \\quit (finish)")
-    print("After grading:  \\more-N (explain point N)   Enter (next question)\n")
+    print("After grading:  \\more-N (explain point N)   \\override-N (flip point N)")
+    print("                \\override-score X (set the total)   Enter (next question)")
+    print("A summary appears after every set of six questions.\n")
 
     try:
         while True:
@@ -893,25 +999,29 @@ def main():
             print("-" * 70)
             if kind == "def":
                 print(f"[{n}] {KIND_LABEL[kind]} (5 pts)\nDefine: {q['term']}")
-                label = q["term"]
             else:
                 print(f"[{n}] {KIND_LABEL[kind]} ({q['max']:g} pts)\n{q['q']}")
-                label = q["q"][:80]
             print("\nYour answer (\\hint for hints, blank line to submit):")
 
             answer = read_answer(q, kind)
             if answer is None:
                 break
-            score, mx, v = report(kind, q, answer)
-            stats[kind].append(score / mx)
-            log_result(kind, label, score, mx, v)
-            if not read_after_feedback(q, kind):
+            st = grade(kind, q, answer)
+            show_feedback(q, st)
+            session.add(st)
+            if not feedback_loop(q, st, session):
                 break
             print()
+            if len(session.set_records) == len(BLOCK):
+                print_summary(session.set_records, f"Set {set_no} complete")
+                print("Results so far are saved to " + RESULTS)
+                session.set_records = []
+                set_no += 1
     except (KeyboardInterrupt, EOFError):
         pass
 
-    summary(stats)
+    print_summary(session.records, "Session summary")
+    print("Results saved to", RESULTS)
 
 
 if __name__ == "__main__":

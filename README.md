@@ -50,6 +50,8 @@ Commands start with a backslash (`\`), which is rare in normal writing, so it wi
 | `\hint` | While answering (before you submit) | Shows a hint for every numbered point in the question. |
 | `\hint-N` | While answering | Shows the hint for point N only, for example `\hint-3`. |
 | `\more-N` | After feedback | Shows a full explanation of point N, whether you earned it or missed it. |
+| `\override-N` | After feedback | Flips point N between earned and missed, then recalculates the score. |
+| `\override-score X` | After feedback | Sets the question's total score to X (from 0 up to the maximum). Works for all question types. |
 | `\quit` | Any time | Ends the session and shows the summary. |
 | Enter (blank line) | While answering | Submits your answer. |
 | Enter (blank line) | After feedback | Moves to the next question. |
@@ -57,6 +59,17 @@ Commands start with a backslash (`\`), which is rare in normal writing, so it wi
 Hints point you toward the answer without giving it. Explanations are shown only after you submit, so you can see what each point is asking for.
 
 Hints and explanations are free. Using them does not reduce your score.
+
+## Overriding the grader
+
+The grader is not always right. After feedback, you can correct a result, and the app records the change.
+
+- **Flip one point:** `\override-N` toggles point N. If the grader missed a point you deserve, type `\override-2` to mark it earned. Typing it again marks it missed. The score is recalculated from the points.
+- **Set the total:** `\override-score 7` sets the score to 7 directly, which is useful for definitions and for partial credit the rubric does not capture. Enter a value from 0 to the question's maximum.
+
+Feedback shows `[edited by you]` next to the score once you make a change. A flip clears any total you set earlier, so the score returns to the points.
+
+Overrides apply until you press Enter for the next question. Changes are saved to `results.csv` right away and are reflected in the set and session summaries.
 
 ## Answering questions
 
@@ -153,11 +166,15 @@ After every graded answer, the app appends a row to `results.csv`:
 | `max` | Maximum points |
 | `verdict` | FULL CREDIT, PARTIAL CREDIT, or INSUFFICIENT |
 
+The log reflects overrides. If you change a score, the row is updated.
+
 The file accumulates across sessions. Open it in any spreadsheet program to track your progress. Delete it to start over.
 
-## Session summary
+## Set and session summaries
 
-When you quit, the app shows how many questions of each type you answered and your average percentage for each type.
+Questions come in sets of six. When you finish a set, the app shows a summary for that set: the number of questions answered and the average percentage for each type. The set summary includes any overrides you made.
+
+When you quit with `\quit`, the app shows the same summary for every question you answered in the session.
 
 ## Troubleshooting
 
@@ -167,6 +184,7 @@ When you quit, the app shows how many questions of each type you answered and yo
 | `python3: command not found` | Install Python 3, or on Windows use `python` instead of `python3`. |
 | Your answer was submitted too early | The app submits on a blank line. Avoid pressing Enter twice while writing. |
 | `\more-N` says it is not available | `\more-N` works only after you submit an answer. Use `\hint-N` before you submit. |
+| An override did not change the score | `\override-N` changes points, and the score follows them. Use `\override-score X` to set the total directly. |
 | `There is no point N in this question` | Check the numbers shown in the question's hints or feedback. Each question has its own numbering. |
 | Feedback marks a correct answer as missing a point | The app looks for specific words and phrases. Rephrase the answer using the key term, or compare with the explanation from `\more-N`. |
 
