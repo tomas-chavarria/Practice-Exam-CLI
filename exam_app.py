@@ -48,6 +48,7 @@ DEF_MAX = 5.0
 CMD_QUIT = "\\quit"
 CMD_HINT = "\\hint"
 CMD_MORE = "\\more"
+CMD_REVIEW = "\\review"
 
 # ----------------------------------------------------------------------------
 # Question bank
@@ -752,6 +753,11 @@ def parse_command(line):
     m = re.fullmatch(r"\\override-score\s+(\d+(?:\.\d+)?)", text, re.IGNORECASE)
     if m:
         return "setscore", float(m.group(1))
+    m = re.fullmatch(r"\\review-(\d+)", text, re.IGNORECASE)
+    if m:
+        return "review", int(m.group(1))
+    if low == CMD_REVIEW:
+        return "review", None
     return "unknown", text
 
 
@@ -768,6 +774,8 @@ def grade(kind, q, answer):
         "time": datetime.datetime.now().isoformat(timespec="seconds"),
         "override": None,   # a total set with \override-score, or None
         "edited": False,    # True once the user has changed anything
+        "q": q,
+        "answer": answer,
     }
     if kind == "def":
         score, hit, miss = grade_definition(q, answer)
@@ -956,6 +964,8 @@ def read_answer(q, kind):
                     show_hints(q, arg)
             elif cmd in ("more", "toggle", "setscore"):
                 print("Explanations and overrides are available after you submit your answer.")
+            elif cmd == "review":
+                print("Review is available after you finish a set of six questions.")
             else:
                 print(f"Unknown command: {arg}. Available: \\hint, \\hint-N, \\quit")
             continue
@@ -965,6 +975,78 @@ def read_answer(q, kind):
             continue
         lines.append(stripped)
     return " ".join(lines)
+
+
+def print_set_list(set_sts):
+    print("Questions in this set:")
+    for i, st in enumerate(set_sts, start=1):
+        score = current_score(st)
+        print(f"  {i}. {KIND_LABEL[st['kind']]:<12} {score:.1f}/{st['mx']:g}  {st['label'][:60]}")
+
+
+def show_review(st, number):
+    """Read-only replay of a graded question: question, your answer, and the points."""
+    kind, mx, q = st["kind"], st["mx"], st["q"]
+    score = current_score(st)
+    edited = " [edited by you]" if st["edited"] else ""
+    print(f"\n--- Review {number}: {KIND_LABEL[kind]} ({mx:g} pts) ---")
+    print(f"Question: {'Define: ' + q['term'] if kind == 'def' else q['q']}")
+    print(f"\nYour answer:\n{st['answer']}")
+    print(f"\nScore: {score:.1f} / {mx:g} ({score / mx:.0%}), {verdict(score, mx)}{edited}")
+    if kind == "def":
+        print("Key words you used:  " + (", ".join(st["hit"]) if st["hit"] else "none"))
+        print("Key words to add:    " + (", ".join(st["miss"][:12]) if st["miss"] else "none"))
+        print(f"\nReference: {q['back']}")
+    else:
+        earned_rows = [(n, c) for n, c in enumerate(q["concepts"], start=1) if n in st["earned"]]
+        missed_rows = [(n, c) for n, c in enumerate(q["concepts"], start=1) if n not in st["earned"]]
+        print("\nPoints earned:")
+        for n, c in earned_rows:
+            print(f"  ({n}) - {c[1]:g}  {c[0]}")
+        if not earned_rows:
+            print("  (none)")
+        print("Points missed:")
+        for n, c in missed_rows:
+            print(f"  ({n}) - {c[1]:g}  {c[0]}")
+        if not missed_rows:
+            print("  (none, all points covered)")
+    print("--- end of review ---\n")
+
+
+def set_review_loop(set_sts):
+    """
+    Pauses after a set so the user can read the results. \\review-N replays a
+    question, \\review lists the set again, Enter continues, \\quit ends the session.
+    Returns False if the session should end.
+    """
+    print("Take your time with the set results. Commands:")
+    print("  \\review-N  replay question N from this set (1 to " + str(len(set_sts)) + ")")
+    print("  \\review    show the list again")
+    print("  Enter      continue to the next set")
+    print("  \\quit      finish the session")
+    while True:
+        try:
+            line = input()
+        except EOFError:
+            return False
+        s = line.strip()
+        if not s:
+            return True
+        if not s.startswith("\\"):
+            print("Type \\review-N, \\review, or press Enter to continue.")
+            continue
+        cmd, arg = parse_command(s)
+        if cmd == "quit":
+            return False
+        if cmd == "review":
+            if arg is None:
+                print_set_list(set_sts)
+            elif 1 <= arg <= len(set_sts):
+                show_review(set_sts[arg - 1], arg)
+            else:
+                print(f"There is no question {arg} in this set (1 to {len(set_sts)}).")
+        else:
+            print(f"Unknown command: {arg}. Use \\review-N, \\review, or press Enter.")
 
 
 def main():
@@ -1013,8 +1095,14 @@ def main():
                 break
             print()
             if len(session.set_records) == len(BLOCK):
-                print_summary(session.set_records, f"Set {set_no} complete")
-                print("Results so far are saved to " + RESULTS)
+                set_sts = session.set_records
+                print_summary(set_sts, f"Set {set_no} complete")
+                print()
+                print_set_list(set_sts)
+                print()
+                if not set_review_loop(set_sts):
+                    break
+                print()
                 session.set_records = []
                 set_no += 1
     except (KeyboardInterrupt, EOFError):

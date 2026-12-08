@@ -52,9 +52,12 @@ Commands start with a backslash (`\`), which is rare in normal writing, so it wi
 | `\more-N` | After feedback | Shows a full explanation of point N, whether you earned it or missed it. |
 | `\override-N` | After feedback | Flips point N between earned and missed, then recalculates the score. |
 | `\override-score X` | After feedback | Sets the question's total score to X (from 0 up to the maximum). Works for all question types. |
+| `\review-N` | After a set is complete | Replays question N from the set: your answer, the score, and the points. |
+| `\review` | After a set is complete | Shows the list of questions in the set again. |
 | `\quit` | Any time | Ends the session and shows the summary. |
 | Enter (blank line) | While answering | Submits your answer. |
 | Enter (blank line) | After feedback | Moves to the next question. |
+| Enter (blank line) | After a set summary | Continues to the next set. |
 
 Hints point you toward the answer without giving it. Explanations are shown only after you submit, so you can see what each point is asking for.
 
@@ -175,6 +178,17 @@ The file accumulates across sessions. Open it in any spreadsheet program to trac
 Questions come in sets of six. When you finish a set, the app shows a summary for that set: the number of questions answered and the average percentage for each type. The set summary includes any overrides you made.
 
 When you quit with `\quit`, the app shows the same summary for every question you answered in the session.
+
+### Reviewing a set
+
+After the summary, the app lists the six questions in the set with their scores and waits for you. It does not start the next set until you press Enter, so you can read the results at your own pace. While you wait:
+
+- `\review-N` replays question N: the question text, your answer, the score, and the points earned and missed. Review is read-only, so overrides are available only right after you submit an answer.
+- `\review` shows the list again.
+- Enter continues to the next set.
+- `\quit` ends the session.
+
+You can replay as many questions as you like before continuing.
 
 ## Troubleshooting
 
