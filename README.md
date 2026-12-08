@@ -1,0 +1,195 @@
+# Practice Exam Trainer
+
+A command-line app that quizzes you one question at a time and grades each answer as soon as you submit it. The feedback shows which points you earned and which you missed. Hints and explanations are available on demand, so you can work through questions you don't yet understand.
+
+## Contents
+
+- `exam_app.py`: the app
+- `flashcards.csv`: vocabulary definitions used for definition questions
+- `results.csv`: created automatically after your first graded answer. It logs every answer.
+
+## Requirements
+
+- Python 3.8 or newer
+- No third-party packages. The app uses only the standard library.
+
+Check your version with:
+
+```bash
+python3 --version
+```
+
+## Setup
+
+Put `exam_app.py` and `flashcards.csv` in the same folder. The app looks for `flashcards.csv` next to the script, not in your current working directory.
+
+```
+practice_app/
+├── exam_app.py
+└── flashcards.csv
+```
+
+## Running the app
+
+From that folder:
+
+```bash
+python3 exam_app.py
+```
+
+You will see a short introduction, then the first question.
+
+On Windows, use `python` instead of `python3`.
+
+## Commands
+
+Commands start with a backslash (`\`), which is rare in normal writing, so it will not clash with your answer text. Commands are never included in your answer.
+
+| Command | When to use it | What it does |
+|---|---|---|
+| `\hint` | While answering (before you submit) | Shows a hint for every numbered point in the question. |
+| `\hint-N` | While answering | Shows the hint for point N only, for example `\hint-3`. |
+| `\more-N` | After feedback | Shows a full explanation of point N, whether you earned it or missed it. |
+| `\quit` | Any time | Ends the session and shows the summary. |
+| Enter (blank line) | While answering | Submits your answer. |
+| Enter (blank line) | After feedback | Moves to the next question. |
+
+Hints point you toward the answer without giving it. Explanations are shown only after you submit, so you can see what each point is asking for.
+
+Hints and explanations are free. Using them does not reduce your score.
+
+## Answering questions
+
+1. Read the question. The header shows the question type and its maximum points.
+2. Type your answer. You can write over several lines, and you can use `\hint` or `\hint-N` at any point before you submit.
+3. Press **Enter on a blank line** to submit.
+4. Read the feedback. It appears immediately.
+5. Optionally, type `\more-N` to learn more about a numbered point. You can use it as many times as you like.
+6. Press **Enter** on a blank line to move to the next question.
+
+### Example: short answer with hints and explanations
+
+```
+----------------------------------------------------------------------
+[1] SHORT ANSWER (10 pts)
+What are ecosystem services, and what are the four main types?
+
+Your answer (\hint for hints, blank line to submit):
+\hint-2
+Ecosystem services are benefits people get from nature. The four types are supporting, provisioning, regulating, and cultural.
+
+Hint for point 2: Think about the goods humans take from ecosystems.
+
+Score: 7.5 / 10 (75%), PARTIAL CREDIT
+
+Points earned:
+  (1) - 2.5  Supporting services
+  (3) - 2.5  Regulating services
+  (4) - 2.5  Cultural services
+Points missed:
+  (2) - 2.5  Provisioning services
+
+Type \more-N to learn more about any numbered point, or press Enter for the next question.
+\more-2
+
+Point 2: Provisioning services (2.5 pts)
+Provisioning services are the products people obtain from nature, such as food (including fish and seafood), fresh water, timber, fiber, and medicines.
+
+```
+
+Point numbers come from the order of the rubric, so the same point always has the same number within a question.
+
+## Question types
+
+Each block of six questions contains three short answers, two definitions, and one long answer, in random order.
+
+| Type | Points | What it tests | Hints and explanations |
+|---|---|---|---|
+| Short answer | 10 | Concept-based questions from the review questions | Yes |
+| Definition | 5 | Recall of a vocabulary term from `flashcards.csv` | No (the reference definition is shown after grading) |
+| Long answer | 20 | Multi-part comparison or explanation questions | Yes |
+
+Short answers appear most often, so the app emphasizes them.
+
+## Understanding the feedback
+
+### Verdicts
+
+| Verdict | Score |
+|---|---|
+| FULL CREDIT | 90% or more of the points |
+| PARTIAL CREDIT | 50% to 89% |
+| INSUFFICIENT | Below 50% |
+
+### Short and long answers
+
+Feedback lists every numbered point, split into two groups:
+
+- **Points earned:** points your answer covered, with the points each is worth.
+- **Points missed:** points your answer did not cover. Use `\more-N` to see what each one means.
+
+If your total would exceed the maximum, the app notes that the extra points do not count.
+
+### Definitions
+
+Definitions are graded by keyword coverage:
+
+- **Key words you used:** important words from the reference definition that appeared in your answer.
+- **Key words to add:** important words you did not use.
+- **Reference:** the full definition, so you can compare.
+
+You receive full credit when your answer contains about 60% of the key words.
+
+## Results log
+
+After every graded answer, the app appends a row to `results.csv`:
+
+| Column | Meaning |
+|---|---|
+| `timestamp` | Date and time of the answer |
+| `type` | `sa`, `def`, or `la` |
+| `question` | The question or term (truncated to 80 characters for long questions) |
+| `score` | Points earned |
+| `max` | Maximum points |
+| `verdict` | FULL CREDIT, PARTIAL CREDIT, or INSUFFICIENT |
+
+The file accumulates across sessions. Open it in any spreadsheet program to track your progress. Delete it to start over.
+
+## Session summary
+
+When you quit, the app shows how many questions of each type you answered and your average percentage for each type.
+
+## Troubleshooting
+
+| Problem | Solution |
+|---|---|
+| `flashcards.csv not found` | Move `flashcards.csv` into the same folder as `exam_app.py`. |
+| `python3: command not found` | Install Python 3, or on Windows use `python` instead of `python3`. |
+| Your answer was submitted too early | The app submits on a blank line. Avoid pressing Enter twice while writing. |
+| `\more-N` says it is not available | `\more-N` works only after you submit an answer. Use `\hint-N` before you submit. |
+| `There is no point N in this question` | Check the numbers shown in the question's hints or feedback. Each question has its own numbering. |
+| Feedback marks a correct answer as missing a point | The app looks for specific words and phrases. Rephrase the answer using the key term, or compare with the explanation from `\more-N`. |
+
+## Limitations
+
+- **Grading is pattern matching, not a language model.** The app looks for the points and phrases in its rubric. It can miss a correct answer that uses different wording, and it can give credit to an answer that mentions a term without explaining it. Use the feedback as a guide, and compare your answer with the explanations when they disagree.
+- **Definitions use keyword coverage.** A correct definition in your own words may score lower than one that reuses the reference wording.
+- **Long-answer questions are few.** The bank has four long-answer questions, so they repeat more often.
+
+## Editing questions
+
+Short and long answer questions are stored in the `SA` and `LA` lists in `exam_app.py`. Each question has:
+
+- `q`: the question text
+- `max`: the maximum points
+- `concepts`: a list of rubric points
+
+Each rubric point is a tuple of five values: `(label, points, regex, hint, more)`.
+
+- `label` is the text shown in feedback.
+- `points` is the value of the point.
+- `regex` is matched against your lowercased answer.
+- `hint` is shown by `\hint` and must not give the answer.
+- `more` is shown by `\more-N` after grading.
+
+Definitions are read from `flashcards.csv` each time you start the app, so editing that file updates the definition questions.
