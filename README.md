@@ -54,6 +54,7 @@ Commands start with a backslash (`\`), which is rare in normal writing, so it wi
 | `\override-score X` | After feedback | Sets the question's total score to X (from 0 up to the maximum). Works for all question types. |
 | `\review-N` | After a set is complete | Replays question N from the set: your answer, the score, and the points. |
 | `\review` | After a set is complete | Shows the list of questions in the set again. |
+| `\more-N` (in review) | After `\review-N` | Explains point N of the question you last replayed. |
 | `\quit` | Any time | Ends the session and shows the summary. |
 | Enter (blank line) | While answering | Submits your answer. |
 | Enter (blank line) | After feedback | Moves to the next question. |
@@ -184,6 +185,7 @@ When you quit with `\quit`, the app shows the same summary for every question yo
 After the summary, the app lists the six questions in the set with their scores and waits for you. It does not start the next set until you press Enter, so you can read the results at your own pace. While you wait:
 
 - `\review-N` replays question N: the question text, your answer, the score, and the points earned and missed. Review is read-only, so overrides are available only right after you submit an answer.
+- `\more-N` explains point N of the question you last replayed with `\review-N`. The app names the question so you can confirm which one it is.
 - `\review` shows the list again.
 - Enter continues to the next set.
 - `\quit` ends the session.

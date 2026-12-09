@@ -1010,6 +1010,8 @@ def show_review(st, number):
             print(f"  ({n}) - {c[1]:g}  {c[0]}")
         if not missed_rows:
             print("  (none, all points covered)")
+    if kind != "def":
+        print("Type \\more-N to explain a point of this question, \\review to list the set, or Enter to continue.")
     print("--- end of review ---\n")
 
 
@@ -1021,9 +1023,11 @@ def set_review_loop(set_sts):
     """
     print("Take your time with the set results. Commands:")
     print("  \\review-N  replay question N from this set (1 to " + str(len(set_sts)) + ")")
+    print("  \\more-N    explain point N of the question you last reviewed")
     print("  \\review    show the list again")
     print("  Enter      continue to the next set")
     print("  \\quit      finish the session")
+    current = None  # number of the question shown by the last \\review-N
     while True:
         try:
             line = input()
@@ -1042,9 +1046,17 @@ def set_review_loop(set_sts):
             if arg is None:
                 print_set_list(set_sts)
             elif 1 <= arg <= len(set_sts):
+                current = arg
                 show_review(set_sts[arg - 1], arg)
             else:
                 print(f"There is no question {arg} in this set (1 to {len(set_sts)}).")
+        elif cmd == "more":
+            if current is None:
+                print("Use \\review-N first, then \\more-N explains a point of that question.")
+            else:
+                st = set_sts[current - 1]
+                print(f"(Question {current})")
+                show_more(st["q"], st["kind"], arg)
         else:
             print(f"Unknown command: {arg}. Use \\review-N, \\review, or press Enter.")
 
